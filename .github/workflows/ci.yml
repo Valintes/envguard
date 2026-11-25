@@ -20,13 +20,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
+      # pnpm 11 itself needs Node 22.13+, so dependencies are installed with Node 22; envguard is
+      # then built and tested on the matrix's Node, without pnpm.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm test
-      - run: pnpm build
+      - name: Typecheck
+        run: npx tsc -p tsconfig.json --noEmit
+      - name: Test
+        run: npx vitest run
+      - name: Build
+        run: npx tsc -p tsconfig.build.json
       - name: The built CLI runs
         run: node dist/cli.js --version
