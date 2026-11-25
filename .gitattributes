@@ -1,0 +1,2 @@
+# Keep line endings identical on every OS, so the committed dist/ matches a fresh build.
+* text=auto eol=lf

@@ -1,5 +1,5 @@
 node_modules/
-dist/
+# dist/ is committed on purpose: the GitHub Action runs it, and CI checks it matches the source.
 coverage/
 *.log
 .env

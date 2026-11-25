@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -110,6 +111,107 @@ describe('envguard init', () => {
   it('exits 2 when there is nothing to learn from', () => {
     expect(run(['init'], io())).toBe(2);
     expect(existsSync(join(dir, '.env.schema'))).toBe(false);
+  });
+});
+
+describe('envguard check --format github', () => {
+  it('annotates the .env line, or the schema line for a missing variable', () => {
+    write('.env.schema', 'PORT = port\nURL = url secret');
+    write('.env', 'PORT=abc');
+    expect(run(['check', '--format', 'github'], io())).toBe(1);
+    const lines = out.split('\n');
+    expect(lines).toContain(
+      '::error file=.env,line=1,title=envguard::PORT must be a port number (1-65535) (found "abc")',
+    );
+    expect(lines).toContain(
+      '::error file=.env.schema,line=2,title=envguard::URL is required but not set (url, secret)',
+    );
+    // The plain report follows, without colour codes.
+    expect(out).toContain('✖ 2 errors');
+    expect(out).not.toContain('\u001b[');
+  });
+
+  it('refuses an unknown format', () => {
+    write('.env.schema', 'PORT = port');
+    write('.env', 'PORT=1');
+    expect(run(['--format', 'xml'], io())).toBe(2);
+    expect(err).toContain('--format must be pretty, json or github');
+  });
+});
+
+describe('envguard sync', () => {
+  it('writes .env.example, then reports it in date; --check fails once it drifts', () => {
+    write('.env.schema', 'PORT = port default=3000\nTOKEN = string secret');
+    expect(run(['sync', '--check'], io())).toBe(1);
+    expect(out).toContain('.env.example is out of date with .env.schema: it does not exist');
+    expect(existsSync(join(dir, '.env.example'))).toBe(false);
+
+    out = '';
+    expect(run(['sync'], io())).toBe(0);
+    expect(out).toContain('Wrote .env.example from .env.schema');
+    expect(readFileSync(join(dir, '.env.example'), 'utf8')).toContain('PORT=3000\n');
+
+    out = '';
+    expect(run(['sync', '--check'], io())).toBe(0);
+    expect(out).toContain('✔ .env.example matches .env.schema');
+
+    write('.env.schema', 'PORT = port default=3000\nTOKEN = string secret\nHOST = string');
+    out = '';
+    expect(run(['sync', '--check', '--format', 'github'], io())).toBe(1);
+    expect(out).toContain('::error file=.env.example,title=envguard::.env.example is out of date');
+    expect(out).toContain('it lacks HOST');
+
+    out = '';
+    expect(run(['sync'], io())).toBe(0);
+    expect(out).toContain('Updated .env.example from .env.schema (added HOST)');
+  });
+
+  it('will not sync from a broken schema', () => {
+    write('.env.schema', 'PORT = portable');
+    expect(run(['sync'], io())).toBe(2);
+    expect(err).toContain('.env.schema:1 PORT: unknown type "portable"');
+  });
+});
+
+describe('envguard scan', () => {
+  const stripe = 'sk_' + 'live_' + 'aZ3kQ9xL2mP7vR5tW8yB4nC6';
+
+  function git(...args: string[]) {
+    execFileSync('git', args, { cwd: dir, stdio: 'ignore' });
+  }
+
+  it('finds a live key in an example file, showing only its start', () => {
+    write('.env.example', `PORT=3000\nSTRIPE_KEY=${stripe}\n`);
+    expect(run(['scan'], io())).toBe(1);
+    expect(out).toContain('.env.example:2  STRIPE_KEY  looks like a live Stripe secret key (sk_l…, 32 chars)');
+    expect(out).toContain('(not a Git repository)');
+    expect(out).not.toContain(stripe);
+  });
+
+  it('flags a real .env file committed to Git, and skips untracked ones', () => {
+    git('init', '-q');
+    write('.env', 'PORT=3000\n');
+    write('.env.example', 'PORT=3000\n');
+    expect(run(['scan'], io())).toBe(0);
+    expect(out).toContain('envguard scan · 1 file');
+    expect(out).toContain('✔ no secrets found');
+
+    git('add', '.env');
+    out = '';
+    expect(run(['scan', '--json'], io())).toBe(1);
+    expect(JSON.parse(out)).toMatchObject({
+      ok: false,
+      files: ['.env', '.env.example'],
+      findings: [{ rule: 'committed-env-file', file: '.env' }],
+    });
+  });
+
+  it('scans the files it is given, and treats warnings as problems with --strict', () => {
+    write('app.env', 'SESSION_SECRET=aZ3kQ9xL2mP7vR5tW8yB4nC6dF1gH0jS\n');
+    expect(run(['scan', 'app.env'], io())).toBe(0);
+    expect(out).toContain('⚠');
+    expect(run(['scan', 'app.env', '--strict'], io())).toBe(1);
+    expect(run(['scan', 'missing.env'], io())).toBe(2);
   });
 });
 

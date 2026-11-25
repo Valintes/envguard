@@ -24,6 +24,8 @@ export interface Issue {
   readonly variable?: string;
   readonly message: string;
   readonly location?: Location;
+  /** Where the variable is declared in the schema (for problems about a variable). */
+  readonly declared?: Location;
   /** The offending value, only for variables not marked `secret`. */
   readonly value?: string;
 }
@@ -120,6 +122,7 @@ export function check(
 
   const defaulted: string[] = [];
   for (const spec of schema.variables.values()) {
+    const declared: Location = { file: schemaLabel, line: spec.line };
     const found = merged.get(spec.name);
     if (found === undefined || found.value === '') {
       if (spec.default !== undefined) {
@@ -132,6 +135,7 @@ export function check(
                 code: 'missing',
                 variable: spec.name,
                 message: `is required but not set (${describe(spec)})`,
+                declared,
               }
             : {
                 severity: 'error',
@@ -139,6 +143,7 @@ export function check(
                 variable: spec.name,
                 message: `is required but empty (${describe(spec)})`,
                 location: found.location,
+                declared,
               },
         );
       }
@@ -153,6 +158,7 @@ export function check(
         variable: spec.name,
         message: wrong,
         location: found.location,
+        declared,
         ...(spec.secret ? {} : { value: found.value }),
       });
     }

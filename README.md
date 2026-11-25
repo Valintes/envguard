@@ -24,7 +24,11 @@ envguard · .env.schema → .env
 - **One small schema file** that people can read and review in a pull request.
 - **Secrets stay secret.** A variable marked `secret` never has its value printed, not even when
   it is wrong.
-- **Points at the line.** Every problem names the file and line to fix.
+- **Points at the line.** Every problem names the file and line to fix, and in GitHub Actions it
+  is marked right on the pull request.
+- **`.env.example` that never goes stale.** `envguard sync` writes it from the schema.
+- **Catches leaked keys.** `envguard scan` finds live keys in example files and `.env` files
+  committed by mistake.
 - **No dependencies.** Nothing to audit but envguard itself.
 
 ## Quick start
@@ -70,6 +74,77 @@ counts as not set.
 | `enum(a,b,c)` | exactly one of the listed values |
 | `json` | valid JSON |
 
+## Keep `.env.example` in step: `envguard sync`
+
+```sh
+npx envguard sync            # write .env.example from the schema
+npx envguard sync --check    # change nothing; fail if .env.example is out of date (for CI)
+```
+
+Every variable appears once, in schema order, with its type and description as a comment.
+Secret variables are always left empty; others keep a valid example value already in the file,
+or take their default.
+
+```ini
+# where the app keeps its data (url(postgres,postgresql), required, secret)
+DATABASE_URL=
+
+# port, default 3000
+PORT=3000
+```
+
+## Find leaked secrets: `envguard scan`
+
+```console
+$ npx envguard scan
+
+envguard scan · 3 files
+
+  ✖ .env.example:4  STRIPE_KEY  looks like a live Stripe secret key (sk_l…, 32 chars)
+  ✖ .env.production           is committed to Git: add it to .gitignore, remove it from the repository and rotate its secrets
+  ⚠ config/app.env:2  SESSION_SECRET  looks like a real secret: a long random value in a secret-named variable (a8F3…, 40 chars)
+```
+
+By default it scans every env file Git tracks below the current folder, plus example files not
+committed yet. Pass file names to scan those instead. It recognises AWS, GitHub, Stripe, Slack,
+Anthropic, OpenAI, Google and SendGrid keys, private keys, JSON Web Tokens and passwords in URLs
+to non-local hosts, and warns about long random values in secret-named variables. Placeholders
+like `changeme`, `<your-key>` or `sk_live_xxxx` are ignored. A match is only ever shown
+shortened.
+
+## GitHub Action
+
+Problems are marked on the lines of the pull request, no token needed:
+
+```yaml
+name: envguard
+on: [pull_request]
+jobs:
+  env:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Valintes/envguard@v0
+        with:
+          command: sync
+          args: --check
+      - uses: Valintes/envguard@v0
+        with:
+          command: scan
+      - uses: Valintes/envguard@v0
+        with:
+          command: check
+          args: --env .env.ci
+```
+
+| Input | Default | |
+|---|---|---|
+| `command` | `check` | `check`, `sync` or `scan` |
+| `args` | | extra arguments, e.g. `--process --strict` |
+| `working-directory` | `.` | where to run, for a monorepo package |
+
+Outside the Action, `--format github` prints the same annotations.
+
 ## Commands
 
 ```text
@@ -78,15 +153,26 @@ envguard check [options]     (the default command)
   -s, --schema <file>   the schema file (default: .env.schema)
   -p, --process         also check the process environment, which wins over files
       --strict          variables missing from the schema are errors, not warnings
-      --json            print the result as JSON
 
 envguard init [options]
   -f, --from <file>     a file to learn from; repeat for several (default: .env.example and .env)
   -s, --schema <file>   where to write the schema (default: .env.schema)
       --force           overwrite an existing schema
+
+envguard sync [options]
+  -o, --example <file>  the example file to write (default: .env.example)
+  -s, --schema <file>   the schema file (default: .env.schema)
+      --check           change nothing; exit 1 if the example file is out of date
+
+envguard scan [files...]
+      --strict          warnings count as problems too
+
+All commands
+  --format <name>       pretty (default), json, or github (annotations for GitHub Actions)
+  --json                the same as --format json
 ```
 
-Exit codes: `0` all valid, `1` problems found, `2` envguard could not run (no schema, a file
+Exit codes: `0` all good, `1` problems found, `2` envguard could not run (no schema, a file
 that does not exist, a bad option).
 
 ### Layering files
@@ -128,10 +214,9 @@ if (result.errors > 0) process.exit(1);
 
 ## Roadmap
 
-- `envguard sync`: keep `.env.example` in step with the schema
-- `envguard scan`: find real secrets in example files and committed files
-- A GitHub Action with comments on pull requests
 - Standalone binaries, for machines without Node
+- Runtime packages for Python and Go that read the same schema
+- Editor support for `.env.schema`
 
 Ideas and bug reports are welcome in [issues](https://github.com/Valintes/envguard/issues).
 

@@ -1,0 +1,33 @@
+name: envguard
+description: Check .env files against a schema, keep .env.example in sync, and find leaked secrets, with the problems marked on the pull request.
+author: Valintes
+branding:
+  icon: shield
+  color: green
+
+inputs:
+  command:
+    description: "What to run: check, sync (add --check to the args to only verify) or scan."
+    required: false
+    default: check
+  args:
+    description: "Extra arguments, e.g. '--env .env.ci --strict' or '--process'."
+    required: false
+    default: ''
+  working-directory:
+    description: The folder to run in, relative to the repository.
+    required: false
+    default: .
+
+runs:
+  using: composite
+  steps:
+    - name: envguard ${{ inputs.command }}
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        ENVGUARD_COMMAND: ${{ inputs.command }}
+        ENVGUARD_ARGS: ${{ inputs.args }}
+      # The inputs reach the command as environment variables, never pasted into the script, so
+      # a value cannot inject shell code. ENVGUARD_ARGS is split on spaces on purpose.
+      run: node "$GITHUB_ACTION_PATH/dist/cli.js" "$ENVGUARD_COMMAND" --format github $ENVGUARD_ARGS

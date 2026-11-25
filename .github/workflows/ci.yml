@@ -38,3 +38,57 @@ jobs:
         run: npx tsc -p tsconfig.build.json
       - name: The built CLI runs
         run: node dist/cli.js --version
+
+  dist:
+    name: Committed dist/ matches the source
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: rm -rf dist && npx tsc -p tsconfig.build.json
+      - name: No difference
+        run: |
+          if [ -n "$(git status --porcelain -- dist)" ]; then
+            git status --short -- dist
+            echo "::error::dist/ is out of date. Run 'pnpm build' and commit dist/."
+            exit 1
+          fi
+
+  action:
+    name: The GitHub Action works
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: check passes on a valid file
+        uses: ./
+        with:
+          args: --env ci.env
+          working-directory: tests/fixtures/action-valid
+      - name: sync --check passes on an example in date
+        uses: ./
+        with:
+          command: sync
+          args: --check
+          working-directory: tests/fixtures/action-valid
+      - name: scan finds nothing in the fixtures
+        uses: ./
+        with:
+          command: scan
+          working-directory: tests/fixtures
+      - name: check fails on an invalid file
+        id: invalid
+        continue-on-error: true
+        uses: ./
+        with:
+          args: --env ci.env
+          working-directory: tests/fixtures/action-invalid
+      - name: The invalid file did fail
+        if: steps.invalid.outcome != 'failure'
+        run: |
+          echo "::error::the Action passed on tests/fixtures/action-invalid"
+          exit 1
