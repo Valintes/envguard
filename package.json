@@ -1,0 +1,55 @@
+{
+  "name": "envguard",
+  "version": "0.1.0",
+  "description": "Check your .env files against a schema: missing, mistyped and undocumented variables caught before your app starts.",
+  "keywords": [
+    "env",
+    "dotenv",
+    "environment-variables",
+    "schema",
+    "validation",
+    "config",
+    "cli",
+    "ci"
+  ],
+  "homepage": "https://github.com/Valintes/envguard#readme",
+  "bugs": "https://github.com/Valintes/envguard/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Valintes/envguard.git"
+  },
+  "license": "MIT",
+  "author": "Valintes",
+  "type": "module",
+  "bin": {
+    "envguard": "dist/cli.js"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "packageManager": "pnpm@11.22.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "prepublishOnly": "pnpm typecheck && pnpm test && pnpm build"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.0"
+  }
+}
